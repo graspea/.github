@@ -1,0 +1,11 @@
+# Keeps the SHA pins of the workflows current. The composite actions in actions/ run node and git only and use no other
+# action.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

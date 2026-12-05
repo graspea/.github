@@ -1,0 +1,35 @@
+# Release version and notes for a library's release workflow, before anything is built. The checks are in
+# release-check.mjs. notes-file is a file on this job's runner: run the action in the job that creates the release.
+name: Release check
+description: Reads the version from the release tag, checks it against a version pattern, and extracts its CHANGELOG.md entry as the release notes.
+author: GRASPEA
+inputs:
+  tag:
+    description: The release tag, v<version>. Empty means the tag of the run (github.ref_name).
+    required: false
+    default: ''
+  version-pattern:
+    description: >-
+      Regular expression (JavaScript syntax) that the whole version, the tag without its leading v, must match. The
+      default is strict SemVer, MAJOR.MINOR.PATCH with an optional -PRERELEASE and no build metadata.
+    required: false
+    default: '(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)([.](0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*)?'
+outputs:
+  version:
+    description: The tag without its leading v.
+    value: ${{ steps.check.outputs.version }}
+  prerelease:
+    description: The string true when the version has a -PRERELEASE part, otherwise false.
+    value: ${{ steps.check.outputs.prerelease }}
+  notes-file:
+    description: Absolute path of a file under RUNNER_TEMP with the version's CHANGELOG.md entry without its heading, for gh release create --notes-file.
+    value: ${{ steps.check.outputs.notes-file }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        TAG: ${{ inputs.tag || github.ref_name }}
+        VERSION_PATTERN: ${{ inputs.version-pattern }}
+      run: node "$GITHUB_ACTION_PATH/main.mjs" --tag="$TAG" --version-pattern="$VERSION_PATTERN"

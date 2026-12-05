@@ -1,0 +1,73 @@
+# Tests of the shared actions. Read-only token, no secrets. Both jobs use the runner's own Node.js, the runtime the
+# composite actions get in a caller's job. Every action is pinned to a full commit SHA with its tag in a comment.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --version
+      # node:test; the tests sign throw-away tags with throw-away keys in temp repositories (git and ssh-keygen).
+      - run: node --test
+
+  # The actions as a caller's workflow runs them: input defaults, step env and outputs.
+  smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A local commit with an allowed signers file and a CHANGELOG.md entry, taken as the tip of the default branch, a
+      # tag on it signed with a throw-away key, and a lightweight tag.
+      - env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -C smoke -f "$RUNNER_TEMP/smoke-key"
+          printf 'smoke@example.com namespaces="git" %s\n' "$(cat "$RUNNER_TEMP/smoke-key.pub")" > .github/allowed_signers
+          printf '# Changelog\n\n## [0.0.0-smoke.1] - 2026-01-01\n\n- Smoke test.\n' > CHANGELOG.md
+          git add .github/allowed_signers CHANGELOG.md
+          git -c user.name=Smoke -c user.email=smoke@example.com commit -q -m smoke
+          git update-ref "refs/remotes/origin/$DEFAULT_BRANCH" HEAD
+          git -c user.name=Smoke -c user.email=smoke@example.com -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen \
+            -c "user.signingkey=$RUNNER_TEMP/smoke-key" tag -s v0.0.0-smoke.1 -m smoke
+          git tag v0.0.0-smoke.2
+      - uses: ./actions/verify-release-tag
+        with:
+          tag: v0.0.0-smoke.1
+      - id: lightweight
+        continue-on-error: true
+        uses: ./actions/verify-release-tag
+        with:
+          tag: v0.0.0-smoke.2
+      - id: release
+        uses: ./actions/release-check
+        with:
+          tag: v0.0.0-smoke.1
+      - env:
+          LIGHTWEIGHT: ${{ steps.lightweight.outcome }}
+          VERSION: ${{ steps.release.outputs.version }}
+          PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          NOTES_FILE: ${{ steps.release.outputs.notes-file }}
+        run: |
+          test "$LIGHTWEIGHT" = failure
+          test "$VERSION" = 0.0.0-smoke.1
+          test "$PRERELEASE" = true
+          test "$(cat "$NOTES_FILE")" = '- Smoke test.'

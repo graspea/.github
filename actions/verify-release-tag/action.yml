@@ -1,0 +1,27 @@
+# Release tag guard for a library's release workflow, before anything is built. The checks are in
+# verify-release-tag.mjs; the caller checks out the tagged commit with fetch-depth: 0 (README.md).
+name: Verify release tag
+description: Fails unless the release tag is annotated, SSH-signed by a key listed in the allowed signers file of the tagged commit and of the default branch, tagged by that signer, and on the default branch.
+author: GRASPEA
+inputs:
+  tag:
+    description: The tag to verify, without refs/tags/. Empty means the tag of the run (github.ref_name).
+    required: false
+    default: ''
+  allowed-signers:
+    description: Path of the git allowed signers file in the repository, read from the tagged commit and from the default branch.
+    required: false
+    default: .github/allowed_signers
+  default-branch:
+    description: The branch that must contain the tagged commit, read as origin/<branch>. Empty means the repository's default branch.
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TAG: ${{ inputs.tag || github.ref_name }}
+        ALLOWED_SIGNERS: ${{ inputs.allowed-signers }}
+        DEFAULT_BRANCH: ${{ inputs.default-branch || github.event.repository.default_branch }}
+      run: node "$GITHUB_ACTION_PATH/main.mjs" --tag="$TAG" --default-branch="$DEFAULT_BRANCH" --allowed-signers="$ALLOWED_SIGNERS"
